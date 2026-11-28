@@ -1,9 +1,10 @@
 import { DownloadIcon, FileUpIcon, RotateCcwIcon } from "lucide-react"
-import { useDeferredValue, useMemo, useRef, type ChangeEvent } from "react"
+import { useDeferredValue, useId, useMemo, useRef, type ChangeEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { Field, TextInput } from "@/components/form"
+import { Label } from "@/components/ui/label"
+import { Field, IconButton, More, TextInput } from "@/components/form"
 import { AsmError, assemble, hex, listingRows, loadIsa, type AsmResult, type Isa } from "@/lib/asm"
 import type { Problems } from "@/lib/isa"
 import { exampleFor, type AsmSettings } from "@/lib/program"
@@ -45,7 +46,7 @@ function download(data: Uint8Array, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-/** Hidden file input behind an outline button. */
+/** Hidden file input behind an icon button. */
 function OpenFile({ accept, label, onText }: { accept: string; label: string; onText: (text: string, name: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
   const pick = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -55,9 +56,9 @@ function OpenFile({ accept, label, onText }: { accept: string; label: string; on
   }
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => input.current?.click()}>
-        <FileUpIcon /> {label}
-      </Button>
+      <IconButton label={label} onClick={() => input.current?.click()}>
+        <FileUpIcon />
+      </IconButton>
       <input ref={input} type="file" accept={accept} className="hidden" onChange={pick} />
     </>
   )
@@ -87,84 +88,85 @@ export function AssembleTab({
   const insns = r ? r.items.filter((it) => it.kind === "insn").length : 0
   const binName = (settings.fileName.replace(/\.[^.]*$/, "") || "program") + ".bin"
   const canDownload = !!r && !r.errors.length && r.image.length > 0
+  const srcId = useId()
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Assemble for" className="basis-56">
-          {(id) => (
-            <Select value={settings.mode} onValueChange={(v) => onChange({ mode: v as AsmSettings["mode"] })}>
-              <SelectTrigger id={id} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="builder">The ISA in this builder</SelectItem>
-                <SelectItem value="toml">A TOML file</SelectItem>
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field label="Base address" className="basis-36">
-          {(id) => <TextInput id={id} className="font-mono" placeholder="reset_pc" value={settings.base} onValue={(v) => onChange({ base: v })} />}
-        </Field>
-      </div>
+      <More label="Options" defaultOpen={settings.mode === "toml" || !!settings.base.trim()}>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Target ISA" className="basis-56">
+            {(id) => (
+              <Select value={settings.mode} onValueChange={(v) => onChange({ mode: v as AsmSettings["mode"] })}>
+                <SelectTrigger id={id} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="builder">The one you are editing</SelectItem>
+                  <SelectItem value="toml">From a TOML file</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <Field
+            label="Start address"
+            className="basis-36"
+            tip="Address of the first byte. Leave empty to use the ISA's reset address, or the first .org."
+          >
+            {(id) => <TextInput id={id} className="font-mono" placeholder="Automatic" value={settings.base} onValue={(v) => onChange({ base: v })} />}
+          </Field>
+        </div>
+        {settings.mode === "toml" && (
+          <Field label="ISA file (TOML)">
+            {(id) => (
+              <div className="flex flex-col gap-2">
+                <Textarea
+                  id={id}
+                  rows={8}
+                  spellCheck={false}
+                  className="max-h-72 overflow-auto font-mono text-[12.5px]"
+                  placeholder="Paste an ISA file such as isa-template.toml, or open one."
+                  value={settings.toml}
+                  onChange={(e) => onChange({ toml: e.target.value })}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <OpenFile accept=".toml,text/plain" label="Open .toml file" onText={(t) => onChange({ toml: t })} />
+                  <Button variant="ghost" size="sm" onClick={() => onChange({ toml: builderToml })}>
+                    Copy from builder
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Field>
+        )}
+      </More>
 
       {settings.mode === "builder" && problems.errors.length > 0 && (
         <p className="border-l-3 border-warn pl-2.5 text-sm">
-          The ISA has {plural(problems.errors.length, "error")} (see Checks). The assembler uses it anyway, but results may be wrong until
-          they are fixed.
+          The ISA has {plural(problems.errors.length, "error")}, so the output may be wrong until they are fixed.
         </p>
       )}
 
-      {settings.mode === "toml" && (
-        <Field label="ISA description (TOML, schema 0.1)">
-          {(id) => (
-            <div className="flex flex-col gap-2">
-              <Textarea
-                id={id}
-                rows={8}
-                spellCheck={false}
-                className="max-h-72 overflow-auto font-mono text-[12.5px]"
-                placeholder="Paste an ISA file such as isa-template.toml, or open one."
-                value={settings.toml}
-                onChange={(e) => onChange({ toml: e.target.value })}
-              />
-              <div className="flex flex-wrap gap-2">
-                <OpenFile accept=".toml,text/plain" label="Open .toml" onText={(t) => onChange({ toml: t })} />
-                <Button variant="outline" size="sm" onClick={() => onChange({ toml: builderToml })}>
-                  Copy from builder
-                </Button>
-              </div>
-            </div>
-          )}
-        </Field>
-      )}
-
-      <Field label="Assembly source">
-        {(id) => (
-          <div className="flex flex-col gap-2">
-            <Textarea
-              id={id}
-              rows={16}
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              className="max-h-[60vh] min-h-64 overflow-auto font-mono text-[12.5px] leading-relaxed [tab-size:8]"
-              value={settings.source}
-              onChange={(e) => onChange({ source: e.target.value })}
-            />
-            <div className="flex flex-wrap gap-2">
-              <OpenFile accept=".s,.S,.asm,text/plain" label="Open .s" onText={(t, name) => onChange({ source: t, fileName: name })} />
-              <Button variant="outline" size="sm" onClick={() => onChange({ source: exampleFor(isaName), fileName: "" })}>
-                <RotateCcwIcon /> Example program
-              </Button>
-              <Button size="sm" className="ml-auto" disabled={!canDownload} onClick={() => r && download(r.image, binName)}>
-                <DownloadIcon /> Download {binName}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Field>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-1">
+          <Label htmlFor={srcId} className="mr-auto text-xs text-muted-foreground">
+            Program
+          </Label>
+          <OpenFile accept=".s,.S,.asm,text/plain" label="Open .s file" onText={(t, name) => onChange({ source: t, fileName: name })} />
+          <IconButton label="Reset to the example program" onClick={() => onChange({ source: exampleFor(isaName), fileName: "" })}>
+            <RotateCcwIcon />
+          </IconButton>
+        </div>
+        <Textarea
+          id={srcId}
+          rows={16}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          className="max-h-[60vh] min-h-64 overflow-auto font-mono text-[12.5px] leading-relaxed [tab-size:8]"
+          value={settings.source}
+          onChange={(e) => onChange({ source: e.target.value })}
+        />
+      </div>
 
       <section aria-label="Assembler output" aria-live="polite" className="flex flex-col gap-3">
         {!out.ok ? (
@@ -185,14 +187,23 @@ export function AssembleTab({
             </ul>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-ok">Assembled.</span> {plural(r!.image.length, "byte")} starting at{" "}
-            <span className="font-mono">{hex(r!.base)}</span>, {plural(insns, "instruction")}.
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="mr-auto text-sm text-muted-foreground">
+              <span className="font-medium text-ok">Assembled.</span> {plural(r!.image.length, "byte")} at{" "}
+              <span className="font-mono">{hex(r!.base)}</span>, {plural(insns, "instruction")}.
+            </p>
+            <Button size="sm" disabled={!canDownload} onClick={() => r && download(r.image, binName)}>
+              <DownloadIcon /> Download {binName}
+            </Button>
+          </div>
         )}
 
         {rows.length > 0 && (
-          <div tabIndex={0} aria-label="Listing" className="code-block max-h-[50vh] overflow-auto rounded-md border p-3 font-mono text-[12.5px] leading-relaxed">
+          <div
+            tabIndex={0}
+            aria-label="Listing"
+            className="code-block max-h-[50vh] overflow-auto rounded-md border p-3 font-mono text-[12.5px] leading-relaxed"
+          >
             <table className="border-separate border-spacing-x-3">
               <thead className="sr-only">
                 <tr>
