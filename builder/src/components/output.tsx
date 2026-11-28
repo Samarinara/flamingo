@@ -2,7 +2,8 @@ import { CheckIcon, CopyIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardHeader, CardTitle } from "@/components/ui/card"
+import { Tip } from "@/components/form"
 import { cn } from "@/lib/utils"
 import type { Problems } from "@/lib/isa"
 
@@ -25,11 +26,13 @@ async function copyText(text: string, fallback: HTMLTextAreaElement | null): Pro
   }
 }
 
+/** The generated TOML, with the results of the checks above it. */
 export function TomlPanel({ text, problems }: { text: string; problems: Problems }) {
   const [label, setLabel] = useState<"idle" | "ok" | "fail">("idle")
   const clip = useRef<HTMLTextAreaElement>(null)
   const timer = useRef<number>(undefined)
   const { errors, warnings } = problems
+  const items = [...errors.map((m) => ({ m, kind: "error" as const })), ...warnings.map((m) => ({ m, kind: "warn" as const }))]
 
   const copy = async () => {
     const ok = await copyText(text, clip.current)
@@ -43,49 +46,40 @@ export function TomlPanel({ text, problems }: { text: string; problems: Problems
       <CardHeader className="border-b pb-3">
         <CardTitle className="font-mono">isa.toml</CardTitle>
         <CardAction className="flex items-center gap-2">
-          <Badge variant="outline" className={errors.length ? "border-destructive/50 text-destructive" : "border-ok/50 text-ok"}>
-            {plural(errors.length, "error")}
-          </Badge>
-          {warnings.length > 0 && (
-            <Badge variant="outline" className="border-warn/50 text-warn">
-              {plural(warnings.length, "warning")}
+          {items.length ? (
+            <Badge variant="outline" className={errors.length ? "border-destructive/50 text-destructive" : "border-warn/50 text-warn"}>
+              {errors.length ? plural(errors.length, "error") : plural(warnings.length, "warning")}
             </Badge>
+          ) : (
+            <Tip text="Formats cover every bit and no two encodings overlap.">
+              <Badge variant="outline" tabIndex={0} className="border-ok/50 text-ok">
+                <CheckIcon /> Valid
+              </Badge>
+            </Tip>
           )}
-          <Button size="sm" onClick={copy}>
-            {label === "ok" ? <CheckIcon /> : <CopyIcon />}
-            {label === "ok" ? "Copied" : label === "fail" ? "Select the text and copy" : "Copy TOML"}
-          </Button>
+          <Tip text={label === "fail" ? "Copy failed. Select the text and copy it." : label === "ok" ? "Copied" : "Copy TOML"}>
+            <Button size="icon-sm" aria-label="Copy TOML" onClick={copy}>
+              {label === "ok" ? <CheckIcon /> : <CopyIcon />}
+            </Button>
+          </Tip>
         </CardAction>
       </CardHeader>
-      <pre tabIndex={0} className="code-block max-h-[52vh] overflow-auto px-5 pt-4 pb-6 font-mono text-[12.5px] leading-relaxed [tab-size:2]">
+      {items.length > 0 && (
+        <ul aria-label="Problems" className="flex max-h-[26vh] flex-col gap-1.5 overflow-auto border-b px-4 py-3 text-sm">
+          {items.map(({ m, kind }, i) => (
+            <li
+              key={i}
+              className={cn("rounded-2xl px-3 py-1", kind === "error" ? "bg-destructive/10 text-destructive" : "bg-warn/12 text-foreground")}
+            >
+              {m}
+            </li>
+          ))}
+        </ul>
+      )}
+      <pre tabIndex={0} className="code-block max-h-[70vh] overflow-auto px-5 pt-4 pb-6 font-mono text-[12.5px] leading-relaxed [tab-size:2]">
         {text}
       </pre>
       <textarea ref={clip} aria-hidden="true" tabIndex={-1} className="sr-only" readOnly />
-    </Card>
-  )
-}
-
-export function ChecksPanel({ problems }: { problems: Problems }) {
-  const { errors, warnings } = problems
-  const items = [...errors.map((m) => ({ m, kind: "error" as const })), ...warnings.map((m) => ({ m, kind: "warn" as const }))]
-  return (
-    <Card size="sm">
-      <CardHeader className="border-b pb-3">
-        <CardTitle>Checks</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <ul className="flex max-h-[26vh] flex-col gap-1.5 overflow-auto text-sm">
-          {items.length ? (
-            items.map(({ m, kind }, i) => (
-              <li key={i} className={cn("rounded-2xl px-3 py-1", kind === "error" ? "bg-destructive/10 text-destructive" : "bg-warn/12 text-foreground")}>
-                {m}
-              </li>
-            ))
-          ) : (
-            <li className="rounded-2xl bg-ok/12 px-3 py-1 text-muted-foreground">Formats cover every bit and no two encodings overlap.</li>
-          )}
-        </ul>
-      </CardContent>
     </Card>
   )
 }
